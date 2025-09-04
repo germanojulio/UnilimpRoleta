@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Roleta – Unilimp</title>
+  <style>
+    :root{
+      --primary:#009edb;
+      --secondary:#6a67ce;
+      --bg:#ffffff;
+      --text:#1e293b;
+      --muted:#64748b;
+      --radius:28px;
+      --ring:0 0 0 6px rgba(0,158,219,.2);
+    }
+    html,body{height:100%;margin:0;font-family:system-ui, Segoe UI, Roboto}
+    body{
+      display:flex;align-items:center;justify-content:center;
+      background:radial-gradient(1200px 900px at 70% 20%, #eaf7ff, #f8fbff);
+      color:var(--text);
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    /* Palco / roleta */
+    .stage{position:relative;width:min(92vw,900px);aspect-ratio:1/1;display:grid;place-items:center}
+    #wheelCanvas{width:100%;height:100%;filter:drop-shadow(0 14px 44px rgba(0,0,0,.25))}
+
+    /* PIN (ponteiro) – agora APONTANDO PARA BAIXO e só atrás de modais/screensaver */
+    .pin{
+      position:absolute;top:-10px;left:50%;transform:translateX(-50%);
+      width:0;height:0;z-index:10;pointer-events:none;
+      /* triângulo branco (contorno) – usa border-top para apontar PARA BAIXO */
+      border-left:34px solid transparent;border-right:34px solid transparent;
+      border-top:48px solid #ffffff;
+      filter:drop-shadow(0 6px 18px rgba(0,0,0,.35));
+      animation:pinPulse 1.6s ease-in-out infinite;
+    }
+    .pin::after{
+      content:"";position:absolute;left:-30px;top:-44px;width:0;height:0;
+      /* triângulo interno vermelho (também para BAIXO) */
+      border-left:30px solid transparent;border-right:30px solid transparent;
+      border-top:40px solid #e11d48;
+    }
+    @keyframes pinPulse{
+      0%,100%{transform:translateX(-50%) translateY(0)}
+      50%{transform:translateX(-50%) translateY(2px)}
+    }
+
+    /* Botão central (logo) */
+    .hub{
+      position:absolute;width:20%;aspect-ratio:1/1;border-radius:50%;
+      background:#fff;display:flex;align-items:center;justify-content:center;
+      border:6px solid var(--primary);
+      box-shadow:0 12px 34px rgba(0,0,0,.2);
+      overflow:hidden;cursor:pointer;transition:transform .1s ease, box-shadow .1s ease;
+    }
+    .hub:hover{ transform:scale(1.03); box-shadow:0 16px 40px rgba(0,0,0,.24); }
+    .hub:active{ transform:scale(.98); }
+    .hub img{width:72%;height:auto;object-fit:contain}
+
+    /* Modal (base) – z-index alto para cobrir a seta */
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.5);backdrop-filter:blur(3px);z-index:2000}
+    .modal.show{display:flex}
+    .card{
+      width:min(92vw, 820px);
+      background:#fff;border-radius:var(--radius);
+      padding:clamp(24px,3vw,40px) clamp(24px,3.5vw,48px);
+      box-shadow:0 28px 80px rgba(0,0,0,.35);
+      text-align:center;display:grid;gap:clamp(10px,2.2vw,24px);
+      animation:pop .16s ease-out;
+    }
+    @keyframes pop{from{transform:scale(.97);opacity:.85}to{transform:scale(1);opacity:1}}
+    /* Títulos dos modais: mostrar e pintar no resultado; ocultar nos demais */
+    #resultModal .card h2{display:block;margin:0;font-size:clamp(28px,2.8vw,40px);color:var(--primary)}
+    #gateModal .card h2, #adminModal .card h2{display:none}
+
+    .prize{font-size:clamp(34px,4.5vw,56px);font-weight:900;margin:0;color:var(--primary)}
+    .prize-img{display:block;margin:0 auto;width:clamp(220px,40vw,360px);height:auto;object-fit:contain;filter:drop-shadow(0 10px 26px rgba(0,0,0,.14))}
+
+    /* Moldura do prêmio – azul */
+    .prize-frame{
+      display:inline-block;margin:0 auto;padding:20px;
+      background:var(--primary);border:4px solid var(--primary);
+      border-radius:22px;box-shadow:0 20px 50px rgba(0,0,0,.15);
+    }
+
+    .note{color:var(--muted);font-size:clamp(16px,1.6vw,20px)}
+    .actions{display:flex;gap:clamp(12px,2vw,24px);justify-content:center;flex-wrap:wrap;margin-top:clamp(6px,1.2vw,12px)}
+
+    /* Botões no padrão "Cancelar" (sem gradiente) */
+    .btn{
+      appearance:none;border:0;cursor:pointer;border-radius:18px;
+      padding:clamp(16px,2.2vw,22px) clamp(26px,4vw,40px);
+      font-weight:900;text-transform:uppercase;letter-spacing:.3px;
+      font-size:clamp(18px,2.2vw,26px);min-height:72px;
+      box-shadow:0 12px 28px rgba(0,0,0,.12);
+      transition:transform .08s ease, box-shadow .12s ease, background .2s ease, color .2s ease;
+      background:#fff;color:var(--primary);border:3px solid var(--primary)
+    }
+    .btn:active{transform:scale(.98)}
+    .btn:hover{box-shadow:var(--ring)}
+
+    /* Confete canvas */
+    #fxCanvas{position:fixed;inset:0;pointer-events:none}
+
+    /* Screensaver (vídeo em tela cheia) – z-index alto e FUNDO BRANCO */
+    .screensaver{
+      position:fixed;inset:0;background:#ffffff;
+      display:none;align-items:center;justify-content:center;flex-direction:column;gap:0;
+      z-index:1500;
+    }
+    .screensaver.show{display:flex}
+    .media{width:100vw;height:100vh;display:grid;place-items:center}
+    .ss-media{
+      width:100vw;height:100vh;object-fit:contain;
+      background:#ffffff;border-radius:0;box-shadow:none;
+    }
+    .ticker{display:none}
+  </style>
+</head>
+<body>
+  <canvas id="fxCanvas"></canvas>
+
+  <div class="stage">
+    <div class="pin"></div>
+    <canvas id="wheelCanvas" width="1100" height="1100" aria-label="Roleta"></canvas>
+
+    <!-- Botão central -->
+    <div class="hub" id="spinHub"><img src="images/logo.png" alt="Unilimp"></div>
+
+    <!-- Guarda invisível para exigir código -->
+    <button id="hubGuard" aria-label="Liberar jogada"
+      style="position:absolute; inset:auto; width:20%; aspect-ratio:1/1; border:0; background:transparent; border-radius:50%; cursor:pointer; z-index:60;">
+    </button>
+  </div>
+
+  <!-- Popup resultado -->
+  <div class="modal" id="resultModal" role="dialog" aria-modal="true">
+    <div class="card">
+      <h2>Parabéns! 🎉</h2>
+      <div class="prize-frame">
+        <img id="prizeImg" class="prize-img" alt="Marca sorteada">
+      </div>
+      <div class="actions">
+        <button id="newSpin" class="btn">Novo sorteio</button>
+        <button id="closeModal" class="btn">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screensaver -->
+  <div class="screensaver" id="screensaver">
+    <div class="media"><div id="ssMedia"></div></div>
+    <div class="ticker"><div class="track" id="brandTrack"></div></div>
+    <div class="ss-hint"> </div>
+  </div>
+
+  <!-- Modal: digitar código -->
+  <div class="modal" id="gateModal" role="dialog" aria-modal="true">
+    <div class="card">
+      <h2>Digite seu código 🎟️</h2>
+      <div style="display:grid;gap:14px;text-align:left">
+        <label>Código
+          <input id="codeInput" type="text" placeholder="EX.: UXAX"
+                 style="width:100%;padding:16px;border-radius:14px;border:2px solid #e2e8f0;font-size:20px;text-transform:uppercase" inputmode="text">
+        </label>
+        <div id="gateMsg" class="note" style="min-height:22px;color:#ef4444"></div>
+      </div>
+      <div class="actions">
+        <button id="gateCancel" class="btn">Cancelar</button>
+        <button id="gateConfirm" class="btn">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Admin / Reset -->
+  <div class="modal" id="adminModal" role="dialog" aria-modal="true">
+    <div class="card">
+      <h2>Admin</h2>
+      <p id="adminMsg" class="note">Gerenciar resets dos códigos.</p>
+      <div class="actions">
+        <button id="resetDay" class="btn">Reset HOJE</button>
+        <button id="resetAll" class="btn">Reset EVENTO</button>
+        <button id="adminClose" class="btn">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lista de códigos válidos -->
+  <script src="valid_codes_set_v2.js"></script>
+
+  <script>
+    /* ========= PRÊMIOS ========= */
+    const SPONSORS = [
+      'patrocinadores/brand1.png',
+      'patrocinadores/brand2.png',
+      'patrocinadores/brand3.png',
+      'patrocinadores/brand4.png',
+      'patrocinadores/brand5.png',
+      'patrocinadores/brand6.png',
+      'patrocinadores/brand7.png',
+      'patrocinadores/brand8.png',
+      'patrocinadores/brand9.png',
+      'patrocinadores/brand10.png'
+    ];
+    const PRIZES = [...SPONSORS, ...SPONSORS].slice(0,10).map(src => ({ label:'', img:src }));
+    const COLORS = Array.from({length:PRIZES.length},(_,i)=> i%2===0 ? '#009edb' : '#ffffff');
+
+    /* ========= Desenho / lógica da roleta ========= */
+    const canvas = document.getElementById('wheelCanvas');
+    const ctx = canvas.getContext('2d');
+    let angle = -Math.PI/2;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const _imgCache = new Map();
+    function _getImg(src){
+      if(!src) return null;
+      if(!_imgCache.has(src)){ const im = new Image(); im.src = src; _imgCache.set(src, im); }
+      return _imgCache.get(src);
+    }
+
+    function drawWheel(){
+      const cx = canvas.width/2, cy = canvas.height/2, r = canvas.width/2 - 14;
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const n = PRIZES.length, seg = 2*Math.PI/n;
+
+      /* Logos maiores (aprovado) */
+      const boxW = Math.min(240, canvas.width*0.22);
+      const boxH = Math.min(180, canvas.width*0.16);
+      const radiusInset = 150;
+
+      for(let i=0;i<n;i++){
+        const start = angle + i*seg, end = start + seg;
+        ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,start,end); ctx.closePath();
+        ctx.fillStyle = COLORS[i%COLORS.length]; ctx.fill();
+
+        const img = _getImg(PRIZES[i].img);
+        if (img){
+          const drawLogo = ()=>{
+            const iw = img.naturalWidth || img.width || boxW;
+            const ih = img.naturalHeight|| img.height|| boxH;
+            const scale = Math.min(boxW/iw, boxH/ih);
+            const w = Math.max(10, Math.floor(iw*scale));
+            const h = Math.max(10, Math.floor(ih*scale));
+
+            ctx.save();
+            ctx.translate(cx,cy);
+            ctx.rotate((start+end)/2);
+            ctx.drawImage(img, r-radiusInset - w/2, -h/2, w, h);
+            ctx.restore();
+          };
+          if (img.complete) drawLogo(); else img.onload = ()=>{ requestAnimationFrame(drawWheel); };
+        }
+      }
+      ctx.beginPath(); ctx.arc(cx,cy,r+6,0,2*Math.PI);
+      ctx.lineWidth=12; ctx.strokeStyle='rgba(0,0,0,.08)'; ctx.stroke();
+    }
+
+    // Mira com ponteiro no topo
+    function spinTo(index){
+      const n=PRIZES.length, seg=2*Math.PI/n;
+      const baseTarget = -Math.PI/2 - (index + 0.5) * seg;
+      let finalAngle = baseTarget;
+      while(finalAngle < angle) finalAngle += 2*Math.PI;
+      finalAngle += (4 + Math.floor(Math.random()*2)) * 2*Math.PI;
+
+      const duration = 3200, start = performance.now(), startAngle = angle;
+      const easeOut = t => 1 - Math.pow(1 - t, 3);
+
+      function anim(now){
+        const t = Math.min(1,(now-start)/duration), e = easeOut(t);
+        angle = startAngle + (finalAngle - startAngle) * e;
+        drawWheel();
+        if(t<1){ requestAnimationFrame(anim); }
+        else {
+          angle = ((finalAngle % (2*Math.PI)) + 2*Math.PI) % (2*Math.PI);
+          drawWheel(); revealPrize(index); confettiBurst();
+        }
+      }
+      requestAnimationFrame(anim);
+    }
+
+    function revealPrize(i){
+      const item = PRIZES[i];
+      const imgEl  = document.getElementById('prizeImg');
+      if (item.img){ imgEl.src = item.img; imgEl.alt = 'Marca'; imgEl.style.display = 'block'; }
+      else { imgEl.style.display = 'none'; }
+      document.getElementById('resultModal').classList.add('show');
+    }
+
+    document.getElementById('closeModal').addEventListener('pointerdown', () =>
+      document.getElementById('resultModal').classList.remove('show'));
+    document.getElementById('newSpin').addEventListener('pointerdown', () =>
+      document.getElementById('resultModal').classList.remove('show'));
+
+    document.getElementById('spinHub').addEventListener('pointerdown', ()=>{
+      hideScreensaver();
+      const index = Math.floor(Math.random()*PRIZES.length);
+      spinTo(index);
+    });
+
+    drawWheel();
+
+    /* ========= Confete ========= */
+    const fx = document.getElementById('fxCanvas');
+    const fxc = fx.getContext('2d');
+    function resizeFx(){ fx.width = innerWidth; fx.height = innerHeight; }
+    addEventListener('resize', resizeFx); resizeFx();
+
+    function confettiBurst(){
+      const colors = ['#ff4d4f','#ffbe0b','#36cfc9','#22c55e','#009edb','#6a67ce','#f97316'];
+      const particles = [];
+      const N = 140;
+      for(let i=0;i<N;i++){
+        particles.push({
+          x: innerWidth/2, y: innerHeight*0.25,
+          vx: (Math.random()*2-1)*6,
+          vy: Math.random()*-6 - 6,
+          g: 0.25 + Math.random()*0.2,
+          s: 6 + Math.random()*6,
+          a: 1,
+          c: colors[Math.floor(Math.random()*colors.length)],
+          r: Math.random()*Math.PI
+        });
+      }
+      const start = performance.now();
+      function tick(){
+        fxc.clearRect(0,0,fx.width,fx.height);
+        for(const p of particles){
+          p.vy += p.g;
+          p.x += p.vx; p.y += p.vy; p.r += 0.1;
+          p.a *= 0.992;
+          fxc.save(); fxc.globalAlpha = Math.max(0,p.a);
+          fxc.translate(p.x,p.y); fxc.rotate(p.r);
+          fxc.fillStyle = p.c; fxc.fillRect(-p.s/2,-p.s/2,p.s,p.s);
+          fxc.restore();
+        }
+        if (performance.now()-start < 2000) requestAnimationFrame(tick);
+        else fxc.clearRect(0,0,fx.width,fx.height);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    /* ========= Screensaver ========= */
+    const saver = document.getElementById('screensaver');
+    const track = document.getElementById('brandTrack');
+
+    // Vídeo/GIF grande (tela cheia)
+    const PROMO_MEDIA = 'patrocinadores/teste_gif.gif'; // pode ser .mp4/.webm também
+    function buildScreensaverMedia(){
+      const media = document.getElementById('ssMedia');
+      if(!PROMO_MEDIA){ return; }
+      const isGif = /\.gif(\?.*)?$/i.test(PROMO_MEDIA);
+      if(isGif){
+        media.innerHTML = `<img src="${PROMO_MEDIA}" alt="Mídia promocional" class="ss-media">`;
+      } else {
+        media.innerHTML = `<video src="${PROMO_MEDIA}" autoplay muted loop playsinline class="ss-media"></video>`;
+      }
+      const ticker = document.querySelector('.ticker');
+      if (ticker) ticker.style.display = 'none';
+    }
+
+    function buildBrands(){
+      const imgs = [...SPONSORS, ...SPONSORS];
+      track.innerHTML = imgs.map(src => `<img src="${src}" alt="Marca">`).join('');
+    }
+
+    buildScreensaverMedia();
+    buildBrands();
+
+    let idleTimer = null;
+    const IDLE_MS = 20000;
+    function resetIdle(){ if (idleTimer) clearTimeout(idleTimer); idleTimer = setTimeout(showScreensaver, IDLE_MS); }
+    function showScreensaver(){ saver.classList.add('show'); }
+    function hideScreensaver(){ saver.classList.remove('show'); resetIdle(); }
+    ['pointerdown','keydown','mousemove','touchstart'].forEach(evt => window.addEventListener(evt, resetIdle, {passive:true}));
+    saver.addEventListener('pointerdown', hideScreensaver);
+    resetIdle();
+
+    /* ========= Portão por CÓDIGO ========= */
+    const EVENT_DATE_KEY = '2025-08-27';
+    const USED_CODES_DAY_KEY  = `usedCodes:${EVENT_DATE_KEY}`;
+    const USED_CODES_ALL_KEY  = 'usedCodes:EVENTO_UNASINDICO_2025';
+    function _loadSet(key){ try{ return new Set(JSON.parse(localStorage.getItem(key)||'[]')); }catch{ return new Set(); } }
+    function _saveSet(key, set){ localStorage.setItem(key, JSON.stringify([...set])); }
+    function isCodeUsedAnywhere(code){ const s = _loadSet(USED_CODES_ALL_KEY); return s.has((code||'').toUpperCase()); }
+    function markCodeUsedAnywhere(code){ const s = _loadSet(USED_CODES_ALL_KEY); s.add((code||'').toUpperCase()); _saveSet(USED_CODES_ALL_KEY, s); }
+    function isCodeUsedToday(code){ const s = _loadSet(USED_CODES_DAY_KEY); return s.has((code||'').toUpperCase()); }
+    function markCodeUsedToday(code){ const s = _loadSet(USED_CODES_DAY_KEY); s.add((code||'').toUpperCase()); _saveSet(USED_CODES_DAY_KEY, s); }
+
+    const hubGuard  = document.getElementById('hubGuard');
+    const gateModal = document.getElementById('gateModal');
+    const codeInput = document.getElementById('codeInput');
+    const gateMsg   = document.getElementById('gateMsg');
+    const gateOpen  = () => { codeInput.value=''; gateMsg.textContent=''; gateModal.classList.add('show'); codeInput.focus(); };
+    const gateClose = () => gateModal.classList.remove('show');
+
+    hubGuard.addEventListener('pointerdown', ()=>{ hideScreensaver(); gateOpen(); });
+    document.getElementById('gateCancel').addEventListener('pointerdown', gateClose);
+    document.getElementById('gateConfirm').addEventListener('pointerdown', ()=>{
+      gateMsg.textContent = '';
+      const code = (codeInput.value||'').toUpperCase().replace(/\s/g,'');
+
+      if (typeof VALID_CODES === 'undefined' || !(VALID_CODES instanceof Set)) {
+        alert('Arquivo de códigos (valid_codes_set_v2.js) não carregado.');
+        return;
+      }
+      if (!/^[A-Z]{4}$/.test(code)) { gateMsg.textContent = 'Código inválido.'; return; }
+
+      if (!VALID_CODES.has(code)) { gateMsg.textContent = 'Código não encontrado.'; return; }
+      if (isCodeUsedAnywhere(code)) { gateMsg.textContent = 'Este código já foi utilizado.'; return; }
+
+      gateClose();
+      hubGuard.style.display = 'none';
+
+      const index = Math.floor(Math.random()*PRIZES.length);
+      spinTo(index);
+
+      markCodeUsedAnywhere(code);
+      markCodeUsedToday(code);
+
+      setTimeout(()=>{ hubGuard.style.display = 'block'; }, 800);
+    });
+
+    /* ========= Admin / Reset ========= */
+    const adminModal = document.getElementById('adminModal');
+    const adminMsg   = document.getElementById('adminMsg');
+    const adminOpen  = () => { adminMsg.textContent = 'Gerenciar resets dos códigos.'; adminModal.classList.add('show'); };
+    const adminClose = () => adminModal.classList.remove('show');
+    document.getElementById('adminClose').addEventListener('pointerdown', adminClose);
+    document.getElementById('resetDay').addEventListener('pointerdown', ()=>{ localStorage.removeItem(USED_CODES_DAY_KEY); adminMsg.textContent = 'Códigos do dia resetados.'; });
+    document.getElementById('resetAll').addEventListener('pointerdown', ()=>{ localStorage.removeItem(USED_CODES_DAY_KEY); localStorage.removeItem(USED_CODES_ALL_KEY); adminMsg.textContent = 'TODOS os códigos do evento foram resetados.'; });
+    let __holdTimer=null;
+    window.addEventListener('pointerdown', e=>{ if (e.clientX<80 && e.clientY<80) { __holdTimer = setTimeout(()=>{ adminOpen(); }, 4000); } });
+    window.addEventListener('pointerup', ()=>{ if(__holdTimer){ clearTimeout(__holdTimer); __holdTimer=null; } });
+    window.addEventListener('keydown', (e)=>{ if (e.shiftKey && (e.key==='r' || e.key==='R')) adminOpen(); });
+  </script>
+</body>
+</html>
